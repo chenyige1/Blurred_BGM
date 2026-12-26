@@ -1,18 +1,38 @@
 # 模糊化 BGM
 
-一个 Windows 本地播放器，打开歌曲后可以边播边调人声弱化程度。不需要模型或虚拟声卡。MP4 解码组件随 Python 依赖安装，无需单独配置 FFmpeg。
+一个 Windows 本地播放器，用来把喜欢的歌调成适合当背景音乐的版本。播放时可以弱化人声频段，同时调整左右声道。不需要下载模型或配置虚拟声卡。
 
-## 启动
+## 能做什么
 
-在项目目录的 PowerShell 中运行：
+- 播放本地 MP3、MP4、M4A、WAV、FLAC 和 OGG。MP4 只播放音轨，后缀写成 `.mp3` 的 MP4 容器也能打开。
+- 多选歌曲加入列表，支持顺序播放、列表循环和单曲循环。
+- 实时调节人声总弱化、低中高三个频段、两侧声音和左右声道平衡。
+- 将六个滑块保存为命名预设，重启后也能加载。
+
+## 第一次启动（Windows）
+
+1. **安装 Python。** 如果电脑没有 Python，请到 [Python 官网](https://www.python.org/downloads/windows/) 安装 Windows 版，建议选 Python 3.14（64 位）。如果安装界面有「Add Python to PATH」选项，可勾选。安装后重新打开终端。
+2. **下载并解压项目。** 如果还没有项目文件，在 [GitHub 仓库](https://github.com/chenyige1/Blurred_BGM) 页面点绿色「Code」→「Download ZIP」，再解压。打开能看到 `player.py` 和 `requirements.txt` 的文件夹。
+3. **在该文件夹打开 PowerShell。** 在资源管理器地址栏输入 `powershell`，按回车。运行 `python --version`，能看到 `Python 3.x.x` 就可以继续。如果 `python` 找不到，但 `py --version` 有结果，下面第一条命令改用 `py -m venv .venv`。
+4. **依次运行下面三条命令。** 第一条创建独立的 Python 环境；第二条安装依赖（包含 MP4 解码组件，首次下载可能需要等一会儿）；第三条打开播放器。
 
 ```powershell
-conda activate cyg
-python -m pip install -r requirements.txt
-python player.py
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe player.py
 ```
 
-依赖只需安装一次。界面使用 Tkinter。点击「添加歌曲…」可多选 MP3、MP4、M4A、WAV、FLAC 和 OGG；MP4 只播放音轨。后缀写成 `.mp3` 的 MP4 容器也可以直接打开。声音从 Windows 默认输出设备播放。
+这些命令直接使用项目自己的 Python，无需安装 Conda 或激活环境。如果提示找不到 `requirements.txt`，请确认终端打开在包含该文件的目录里。
+
+## 以后怎么打开
+
+在同一个项目文件夹里打开 PowerShell，只运行这一条：
+
+```powershell
+.\.venv\Scripts\python.exe player.py
+```
+
+打开窗口后，点击「添加歌曲…」选文件。按住 Ctrl 可以一次选择多首。声音由 Windows 默认输出设备播放。
 
 ## 播放列表
 

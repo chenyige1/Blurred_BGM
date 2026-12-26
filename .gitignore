@@ -1,5 +1,17 @@
+# Python 缓存和本地环境
 __pycache__/
 *.py[cod]
 .venv/
+venv/
+
+# 本地音频和视频
+*.mp3
+*.mp4
+*.m4a
+*.wav
+*.flac
+*.ogg
+
+# 个人预设
 presets.json
 presets.tmp
