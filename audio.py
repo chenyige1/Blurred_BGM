@@ -12,7 +12,7 @@ from scipy.signal import butter, sosfiltfilt
 @dataclass
 class Track:
     samples: np.ndarray
-    center_band: np.ndarray
+    center_bands: np.ndarray
     rate: int
     mono: bool
 
@@ -75,32 +75,72 @@ def load_track(path: Path) -> Track:
     high = min(6500, 0.45 * rate)
     low = min(180, high / 2)
     sos = butter(3, (low, high), btype='bandpass', fs=rate, output='sos').astype(np.float32)
-    center_band = sosfiltfilt(sos, center, padlen=min(len(samples) - 1, 21))
-    return Track(samples, center_band, rate, mono)
+    pad = min(len(samples) - 1, 21)
+    voice_band = sosfiltfilt(sos, center, padlen=pad)
+
+    def lowpass(cutoff):
+        sections = butter(3, cutoff, fs=rate, output='sos').astype(np.float32)
+        return sosfiltfilt(sections, voice_band, padlen=pad)
+
+    # 三段相加等于原有的人声频段，总强度滑块保持原有的处理方式。
+    lower = lowpass(min(750, high / 3))
+    lower_middle = lowpass(min(2500, 2 * high / 3))
+    bands = np.array([lower, lower_middle - lower, voice_band - lower_middle], dtype=np.float32)
+    return Track(samples, bands, rate, mono)
+
+
+@dataclass(frozen=True)
+class Mix:
+    amount: float = 0
+    low: float = 0
+    mid: float = 0
+    high: float = 0
+    side: float = 0
+    balance: float = 0
+
+    def gains(self, track):
+        remaining = 1 - self.amount
+        center = [(self.amount + remaining * v) * track.max_reduction
+                  for v in (self.low, self.mid, self.high)]
+        return (*center, self.side, 1 - max(0, self.balance), 1 + min(0, self.balance))
 
 
 class Playback:
-    def __init__(self, track: Track, amount: float):
+    def __init__(self, track: Track, mix: Mix):
         self.track = track
         self.position = 0
-        self.amount = amount
-        self._gain = track.max_reduction * amount
+        self.mix = mix
+        self._gains = mix.gains(track)
 
     def callback(self, outdata, frames, _time, _status):
         start = self.position
         end = min(start + frames, len(self.track.samples))
         count = end - start
-        outdata[:count] = self.track.samples[start:end]
-        target = self.track.max_reduction * self.amount
-        gain = target
-        if count > 1 and target != self._gain:
-            # 一块音频内渐变，避免快速拖动时产生突变声。
-            gain = np.linspace(self._gain, target, count, dtype=np.float32)
-        if count and (target or self._gain):
-            reduction = gain * self.track.center_band[start:end]
-            outdata[:count] -= reduction[:, None]
-        self._gain = target
-        np.clip(outdata[:count], -1, 1, out=outdata[:count])
+        out = outdata[:count]
+        out[:] = self.track.samples[start:end]
+        target = self.mix.gains(self.track)
+
+        def gain(index):
+            old, new = self._gains[index], target[index]
+            if count > 1 and old != new:
+                # 滑动时在一个音频块内渐变，避免突然改变增益。
+                return np.linspace(old, new, count, dtype=np.float32)
+            return new
+
+        if count:
+            if not self.track.mono and (self._gains[3] or target[3]):
+                side = (out[:, 0] - out[:, 1]) * (0.5 * gain(3))
+                out[:, 0] -= side
+                out[:, 1] += side
+            for i in range(3):
+                if self._gains[i] or target[i]:
+                    reduction = gain(i) * self.track.center_bands[i, start:end]
+                    out -= reduction[:, None]
+            for channel in range(2):
+                if self._gains[channel + 4] != 1 or target[channel + 4] != 1:
+                    out[:, channel] *= gain(channel + 4)
+            np.clip(out, -1, 1, out=out)
+        self._gains = target
         outdata[count:] = 0
         self.position = end
         if end == len(self.track.samples):
