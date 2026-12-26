@@ -1,10 +1,16 @@
 import json
+import os
+import sys
 from dataclasses import asdict, fields
 from pathlib import Path
 
 from audio import Mix
 
-PRESET_PATH = Path(__file__).with_name('presets.json')
+if getattr(sys, 'frozen', False):
+    appdata = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+    PRESET_PATH = appdata / 'Blurred_BGM' / 'presets.json'
+else:
+    PRESET_PATH = Path(__file__).with_name('presets.json')
 
 
 def read_presets(path=PRESET_PATH):
@@ -33,6 +39,7 @@ def read_presets(path=PRESET_PATH):
 
 def write_presets(presets, path=PRESET_PATH):
     records = {name: asdict(mix) for name, mix in presets.items()}
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
     temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     temporary.replace(path)

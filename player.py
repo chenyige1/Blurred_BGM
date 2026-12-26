@@ -1,5 +1,7 @@
 from pathlib import Path
 from queue import Empty, Queue
+import subprocess
+import sys
 from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -352,7 +354,28 @@ class Player:
         self.root.destroy()
 
 
+def smoke_test():
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    # 验证打包后的 Tcl/Tk、音频库和解码程序均可加载。
+    root = tk.Tk()
+    root.withdraw()
+    player = Player(root)
+    try:
+        root.update()
+        sd.query_devices()
+        subprocess.run([get_ffmpeg_exe(), '-version'], capture_output=True, check=True,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        for filename in sys.argv[2:]:
+            load_track(Path(filename))
+    finally:
+        player.close()
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--smoke-test']:
+        smoke_test()
+        raise SystemExit(0)
     root = tk.Tk()
     Player(root)
     root.mainloop()
