@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
+import os
+import subprocess
 
 import numpy as np
 import sounddevice as sd
@@ -19,8 +21,47 @@ class Track:
         return 0.70 if self.mono else 0.98
 
 
+def decode_with_ffmpeg(path: Path):
+    try:
+        from imageio_ffmpeg import get_ffmpeg_exe
+
+        executable = get_ffmpeg_exe()
+    except (ImportError, RuntimeError) as exc:
+        raise ValueError('缺少 MP4 解码组件，请运行 python -m pip install -r requirements.txt。') from exc
+
+    # 只读本地文件的第一条音轨，并统一成常见的输出采样率。
+    rate = 48000
+    result = subprocess.run(
+        [executable, '-nostdin', '-hide_banner', '-loglevel', 'error',
+         '-protocol_whitelist', 'file,pipe', '-i', str(path.resolve()), '-map', '0:a:0',
+         '-vn', '-sn', '-dn', '-ac', '2', '-ar', str(rate), '-f', 'f32le', 'pipe:1'],
+        capture_output=True,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+    )
+    if result.returncode or not result.stdout:
+        detail = result.stderr.decode('utf-8', errors='replace')
+        if 'matches no streams' in detail or (not result.returncode and not result.stdout):
+            raise ValueError('文件没有可播放的音轨。')
+        raise ValueError('无法解码音轨，文件可能已损坏或格式不受支持。')
+    return np.frombuffer(result.stdout, dtype='<f4').reshape(-1, 2), rate
+
+
+def read_audio(path: Path):
+    with path.open('rb') as source:
+        signature = source.read(12)
+    if path.suffix.lower() in {'.mp4', '.m4a'} or signature[4:8] == b'ftyp':
+        return decode_with_ffmpeg(path)
+    try:
+        samples, rate = sf.read(path, dtype='float32', always_2d=True)
+        if samples.shape[1] <= 2:
+            return samples, rate
+    except sf.LibsndfileError:
+        pass
+    return decode_with_ffmpeg(path)
+
+
 def load_track(path: Path) -> Track:
-    samples, rate = sf.read(path, dtype='float32', always_2d=True)
+    samples, rate = read_audio(path)
     if len(samples) == 0:
         raise ValueError('文件没有可播放的音频。')
     if samples.shape[1] not in (1, 2):

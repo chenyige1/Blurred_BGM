@@ -48,7 +48,7 @@ class Player:
         )
         ttk.Label(panel, text='原声').grid(row=6, column=0, sticky='w')
         ttk.Label(panel, text='最强弱化').grid(row=6, column=2, sticky='e')
-        self.status = ttk.Label(panel, text='支持 MP3、WAV、FLAC、OGG', wraplength=415)
+        self.status = ttk.Label(panel, text='支持 MP3、MP4、M4A、WAV、FLAC、OGG', wraplength=415)
         self.status.grid(row=7, column=0, columnspan=3, sticky='w', pady=(12, 0))
         root.after(75, self.tick)
 
@@ -60,7 +60,7 @@ class Player:
 
     def open_song(self):
         path = filedialog.askopenfilename(parent=self.root, title='打开本地歌曲', filetypes=[
-            ('音频文件', '*.mp3 *.wav *.flac *.ogg'), ('所有文件', '*.*'),
+            ('歌曲和视频', '*.mp3 *.mp4 *.m4a *.wav *.flac *.ogg'), ('所有文件', '*.*'),
         ])
         if not path:
             return
@@ -69,7 +69,7 @@ class Player:
         self.open_button.configure(state='disabled')
         self.play_button.configure(state='disabled')
         self.seek.configure(state='disabled')
-        self.status.configure(text='正在读取和处理音频…')
+        self.status.configure(text='正在读取音轨并处理，长文件需要多等一会儿…')
         Thread(target=self.load, args=(Path(path),), daemon=True).start()
 
     def load(self, path):
