@@ -98,9 +98,9 @@ class Mix:
     side: float = 0
     balance: float = 0
 
-    def gains(self, track):
+    def gains(self, max_reduction):
         remaining = 1 - self.amount
-        center = [(self.amount + remaining * v) * track.max_reduction
+        center = [(self.amount + remaining * v) * max_reduction
                   for v in (self.low, self.mid, self.high)]
         return (*center, self.side, 1 - max(0, self.balance), 1 + min(0, self.balance))
 
@@ -110,7 +110,7 @@ class Playback:
         self.track = track
         self.position = 0
         self.mix = mix
-        self._gains = mix.gains(track)
+        self._gains = mix.gains(track.max_reduction)
 
     def callback(self, outdata, frames, _time, _status):
         start = self.position
@@ -118,7 +118,7 @@ class Playback:
         count = end - start
         out = outdata[:count]
         out[:] = self.track.samples[start:end]
-        target = self.mix.gains(self.track)
+        target = self.mix.gains(self.track.max_reduction)
 
         def gain(index):
             old, new = self._gains[index], target[index]

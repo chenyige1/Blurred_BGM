@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import sounddevice as sd
 
 from audio import Mix, Playback, load_track
+from live_panel import LivePanel
 from presets import read_presets, write_presets
 
 MODES = ('顺序播放', '列表循环', '单曲循环')
@@ -43,16 +44,26 @@ class Player:
         self.mix = Mix()
 
         root.title('模糊化 BGM')
-        root.minsize(680, 490)
+        root.minsize(850, 480)
         root.protocol('WM_DELETE_WINDOW', self.close)
         panel = ttk.Frame(root, padding=16)
         panel.pack(fill='both', expand=True)
         panel.columnconfigure(0, weight=2)
         panel.columnconfigure(1, weight=3)
-        panel.rowconfigure(2, weight=1)
+        panel.rowconfigure(0, weight=1)
 
-        toolbar = ttk.Frame(panel)
-        toolbar.grid(row=0, column=0, columnspan=2, sticky='ew')
+        self.tabs = ttk.Notebook(panel)
+        self.tabs.grid(row=0, column=0, sticky='nsew', padx=(0, 10))
+        self.local = ttk.Frame(self.tabs, padding=8)
+        self.local.columnconfigure(0, weight=1)
+        self.local.rowconfigure(2, weight=1)
+        self.tabs.add(self.local, text='本地文件')
+        self.live = LivePanel(self.tabs, lambda: self.mix)
+        self.tabs.add(self.live, text='实时输入')
+        self.tabs.bind('<<NotebookTabChanged>>', self.switch_mode)
+
+        toolbar = ttk.Frame(self.local)
+        toolbar.grid(row=0, column=0, sticky='ew')
         ttk.Button(toolbar, text='添加歌曲…', command=self.add_songs).pack(side='left')
         ttk.Button(toolbar, text='上一首', command=lambda: self.step(-1)).pack(side='left', padx=(10, 4))
         self.play_button = ttk.Button(toolbar, text='播放', command=self.toggle, state='disabled')
@@ -62,9 +73,9 @@ class Player:
         self.mode.current(0)
         self.mode.pack(side='right')
 
-        now = ttk.Frame(panel)
-        now.grid(row=1, column=0, columnspan=2, sticky='ew', pady=10)
-        self.title = ttk.Label(now, text='请添加本地歌曲', wraplength=620)
+        now = ttk.Frame(self.local)
+        now.grid(row=1, column=0, sticky='ew', pady=10)
+        self.title = ttk.Label(now, text='请添加本地歌曲', wraplength=385)
         self.title.pack(anchor='w')
         self.progress = tk.DoubleVar()
         self.seek = ttk.Scale(now, variable=self.progress, command=self.queue_seek, state='disabled')
@@ -72,8 +83,8 @@ class Player:
         self.elapsed = ttk.Label(now, text='0:00 / 0:00')
         self.elapsed.pack(anchor='e')
 
-        playlist = ttk.LabelFrame(panel, text='播放列表 · 双击播放', padding=8)
-        playlist.grid(row=2, column=0, sticky='nsew', padx=(0, 10))
+        playlist = ttk.LabelFrame(self.local, text='播放列表 · 双击播放', padding=8)
+        playlist.grid(row=2, column=0, sticky='nsew')
         self.listbox = tk.Listbox(playlist, exportselection=False, width=22, height=10)
         scrollbar = ttk.Scrollbar(playlist, command=self.listbox.yview)
         self.listbox.configure(yscrollcommand=scrollbar.set)
@@ -83,7 +94,7 @@ class Player:
         self.listbox.bind('<Return>', self.play_selected)
 
         mixer = ttk.LabelFrame(panel, text='声音调节', padding=10)
-        mixer.grid(row=2, column=1, sticky='nsew')
+        mixer.grid(row=0, column=1, sticky='nsew')
         mixer.columnconfigure(0, weight=1)
         self.values, self.readouts = {}, {}
         for i, (key, label) in enumerate(SLIDERS):
@@ -98,7 +109,7 @@ class Player:
                           row=2 * i + 1, column=0, columnspan=2, sticky='ew', pady=(0, 4))
 
         presets_bar = ttk.Frame(panel)
-        presets_bar.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(12, 4))
+        presets_bar.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(12, 4))
         ttk.Label(presets_bar, text='预设').pack(side='left', padx=(0, 6))
         self.preset = ttk.Combobox(presets_bar, state='readonly', width=19)
         self.preset.pack(side='left')
@@ -106,7 +117,7 @@ class Player:
         ttk.Button(presets_bar, text='保存为…', command=self.save_preset).pack(side='left', padx=6)
         ttk.Button(presets_bar, text='恢复原声', command=self.reset_mix).pack(side='left')
         self.status = ttk.Label(panel, text='支持 MP3、MP4、M4A、WAV、FLAC、OGG', wraplength=630)
-        self.status.grid(row=4, column=0, columnspan=2, sticky='w')
+        self.status.grid(row=2, column=0, columnspan=2, sticky='w')
         try:
             self.presets = read_presets()
         except (OSError, ValueError):
@@ -115,6 +126,18 @@ class Player:
         self.preset.configure(values=sorted(self.presets))
         self.update_mix()
         root.after(60, self.tick)
+
+    def local_mode(self):
+        return self.tabs.select() == str(self.local)
+
+    def switch_mode(self, _event=None):
+        if self.local_mode():
+            self.live.stop()
+            return
+        self.cancel_seek()
+        self.close_stream()
+        if self.playback is not None:
+            self.show_position()
 
     def update_mix(self, _value=None):
         controls = {key: var.get() / 100 for key, var in self.values.items()}
@@ -127,6 +150,7 @@ class Player:
             self.readouts[key].configure(text=text)
         if self.playback is not None:
             self.playback.mix = self.mix
+        self.live.set_mix(self.mix)
 
     def apply_mix(self, mix):
         for key, var in self.values.items():
@@ -193,7 +217,7 @@ class Player:
         if index == self.index and self.playback is not None:
             self.close_stream()
             self.playback.position = 0
-            if autoplay:
+            if autoplay and self.local_mode():
                 self.start()
             self.show_position()
             return
@@ -229,7 +253,7 @@ class Player:
         self.seek.configure(to=len(track.samples) / track.rate, state='normal')
         self.play_button.configure(state='normal')
         self.status.configure(text='单声道：没有两侧声音可以削弱。' if track.mono else '立体声音轨已就绪。')
-        if autoplay:
+        if autoplay and self.local_mode():
             self.start()
         self.show_position()
 
@@ -304,6 +328,7 @@ class Player:
         self.play_button.configure(text='暂停' if self.running else '播放')
 
     def tick(self):
+        self.live.tick()
         try:
             result = self.loaded.get_nowait()
         except Empty:
@@ -321,6 +346,7 @@ class Player:
         self.root.after(60, self.tick)
 
     def close(self):
+        self.live.stop()
         self.cancel_seek()
         self.close_stream()
         self.root.destroy()
